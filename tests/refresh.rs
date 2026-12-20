@@ -38,6 +38,7 @@ fn arrive(owner: &mut PimdirSourceStore, number: i64, subject: &str) {
             PimdirWriteOp::UpsertPlacement(PimdirPlacement {
                 collection: "INBOX".into(),
                 handle: PimdirHandle(number.to_string()),
+                server_object_id: None,
                 link_id: Some(derived.link_id),
                 sort_key: derived.sort_key,
                 summary: derived.summary,
@@ -84,7 +85,8 @@ async fn external_wal_downloads_refresh_each_account_without_restarting_or_losin
         .map(|account| {
             let mut owner = PimdirStore::open(&account.store)
                 .unwrap()
-                .for_source("fixture");
+                .for_source("fixture")
+                .unwrap();
             owner.ensure_collection("INBOX", "message/rfc822").unwrap();
             owner.set_collection_role("INBOX", Some("inbox")).unwrap();
             arrive(&mut owner, 1, "Already loaded");
@@ -205,11 +207,13 @@ async fn external_wal_downloads_refresh_each_account_without_restarting_or_losin
 
 #[test]
 fn persistent_local_index_reopens_and_tracks_new_changed_deleted_and_late_hydrated_mail() {
-    use std::io::Write;
     use std::sync::atomic::AtomicBool;
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
-    let mut owner = PimdirStore::open(&store).unwrap().for_source("fixture");
+    let mut owner = PimdirStore::open(&store)
+        .unwrap()
+        .for_source("fixture")
+        .unwrap();
     owner.ensure_collection("INBOX", "message/rfc822").unwrap();
     let config = AccountConfig {
         neverest_account: None,
@@ -266,6 +270,7 @@ fn persistent_local_index_reopens_and_tracks_new_changed_deleted_and_late_hydrat
     owner
         .ensure_collection("Archive", "message/rfc822")
         .unwrap();
+    owner.register(["INBOX", "Archive"]).unwrap();
     let moved = index
         .find("unicorn", None)
         .unwrap()
@@ -318,14 +323,12 @@ fn persistent_local_index_reopens_and_tracks_new_changed_deleted_and_late_hydrat
         .unwrap();
     let hash = item.object.unwrap();
     let bytes = reader.blobs().get(&hash).unwrap().unwrap();
-    std::fs::remove_file(reader.blobs().path(&hash)).unwrap();
+    std::fs::remove_file(reader.blobs().path(&hash).unwrap()).unwrap();
     index
         .refresh_native(std::slice::from_ref(&config), &stop)
         .unwrap();
     let before = reader.change_cursor().unwrap();
-    let mut writer = reader.blobs().writer().unwrap();
-    writer.write_all(&bytes).unwrap();
-    writer.commit(&hash).unwrap();
+    owner.blob_stage().stage_body(&bytes).unwrap();
     assert_eq!(before, reader.change_cursor().unwrap());
     assert!(
         index
@@ -365,7 +368,10 @@ async fn external_arrivals_update_an_open_search_and_then_the_tree_without_manua
     };
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
-    let mut owner = PimdirStore::open(&store).unwrap().for_source("fixture");
+    let mut owner = PimdirStore::open(&store)
+        .unwrap()
+        .for_source("fixture")
+        .unwrap();
     owner.ensure_collection("INBOX", "message/rfc822").unwrap();
     arrive(&mut owner, 1, "Already loaded");
     let configs = vec![AccountConfig {

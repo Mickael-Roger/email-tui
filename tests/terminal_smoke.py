@@ -2,6 +2,7 @@
 """Linux pseudo-terminal acceptance test; never opens a real mailbox."""
 
 import errno
+from datetime import datetime, timedelta
 import fcntl
 import http.server
 import json
@@ -176,8 +177,9 @@ def main():
             send(b"\x1b", b"Hello team")
             send(b"1", "Calendar · 0 entries".encode())
             send(b"c", b"New event")
+            event_date = (datetime.now() + timedelta(days=1)).strftime("%Y%m%d")
             send(
-                b"\tPTY meeting\t20261201T090000\t20261201T100000\tRoom\tNotes\t\x13",
+                f"\tPTY meeting\t{event_date}T090000\t{event_date}T100000\tRoom\tNotes\t\x13".encode(),
                 "Calendar · 1 entries".encode(),
             )
             calendar_files = list(Path(directory, "calendar").glob("*.ics"))

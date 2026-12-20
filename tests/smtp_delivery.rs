@@ -20,7 +20,11 @@ async fn real_neverest_delivers_multiple_attachments_to_an_smtp_sink() {
     let executable = std::env::var_os("MAILTUI_NEVEREST_BIN").expect("MAILTUI_NEVEREST_BIN");
     let directory = tempfile::tempdir().unwrap();
     let store = directory.path().join("store");
-    let mut owner = PimdirStore::open(&store).unwrap().for_account("wire-test");
+    let mut owner = PimdirStore::open(&store)
+        .unwrap()
+        .for_account("wire-test")
+        .for_source("fixture")
+        .unwrap();
     owner
         .ensure_collection("fixture/INBOX", "message/rfc822")
         .unwrap();
@@ -30,6 +34,7 @@ async fn real_neverest_delivers_multiple_attachments_to_an_smtp_sink() {
     owner
         .set_collection_role("fixture/INBOX", Some("inbox"))
         .unwrap();
+    owner.register(["fixture/INBOX"]).unwrap();
     owner
         .declare(
             "fixture",

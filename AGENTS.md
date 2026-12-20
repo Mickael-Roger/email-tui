@@ -13,6 +13,8 @@
 - Check formatting, Clippy and relevant tests for Rust changes.
 - The Rust executables may require `/home/debian/.cargo/bin` on PATH in the development environment.
 - Keep the release version synchronized in `Cargo.toml`, the `mailtui` entry in `Cargo.lock`, and `package.nix`; releases use annotated `v<version>` tags.
+- Since v0.5.1, use io-pimdir 1.x public reader and producer APIs for storage-v1 stores. Do not interpret the former draft reader's missing contact_summary error as a reason to delete a v1 store; its per-kind summary tables were replaced by summary and summary_value. Keep rusqlite compatible with io-pimdir's SQLite dependency.
+- Enable io-pimdir's mail feature for MIME derivation and pending overlays. Queue flags with their read base, stage MIME through the producer API, and encode sends with PimdirSubmit::to_action (the object is not in the JSON envelope). Test move destinations must be registered as synced before enqueue.
 
 ## Mail-to-task Workflow
 - Ctrl+T in Messages or the message reader prepares one task from the targeted emails and opens the task editor.
@@ -27,3 +29,7 @@
 
 ## Lessons Learned
 - A stored email URI alone does not complete the mail-to-task workflow: users need an internal opening action. Keep the task draft and return navigation intact while reading linked emails.
+- Terminal calendar smoke tests must create events relative to the current date. Fixed future dates eventually become past events hidden by the default current/future filter, breaking CI despite successful saves.
+
+## External Synchronization Diagnostics
+- See [docs/neverest-ovh-move-fix.md](docs/neverest-ovh-move-fix.md) for the confirmed OVH/Neverest UID MOVE mismatch, upstream issue #35, fix PR #36 and the Nix deployment handoff. Upstream review, Nix deployment and live validation remain pending.
