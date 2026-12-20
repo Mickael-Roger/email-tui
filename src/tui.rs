@@ -1487,13 +1487,13 @@ fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &
                 text(error)
             } else {
                 format!(
-                    "{} selected · Tab mark · Enter open/attach · Backspace parent",
+                    "{} selected · Space/Tab mark · Enter open/attach · Backspace parent",
                     selected.len()
                 )
             };
             frame.render_widget(
                 Paragraph::new(format!(
-                    "{status}\nCtrl+S attach · Ctrl+U clear marks · Esc cancel"
+                    "{status}\nCtrl+S attach selected · Ctrl+U clear marks · Esc cancel"
                 ))
                 .style(Style::default().fg(p.hot)),
                 parts[3],

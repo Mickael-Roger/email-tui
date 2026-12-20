@@ -3831,8 +3831,10 @@ impl App {
                 KeyCode::Backspace if query.text.is_empty() => {
                     directory = path.parent().map(std::path::Path::to_path_buf)
                 }
-                KeyCode::Enter | KeyCode::Tab if !*loading => {
-                    if let Some(entry) = matches.get(*row).map(|index| &entries[*index]) {
+                KeyCode::Enter | KeyCode::Tab | KeyCode::Char(' ') => {
+                    if !*loading
+                        && let Some(entry) = matches.get(*row).map(|index| &entries[*index])
+                    {
                         if entry.directory && key.code == KeyCode::Enter {
                             directory = Some(entry.path.clone());
                         } else if !entry.directory {
@@ -3843,7 +3845,7 @@ impl App {
                                 selected.insert(entry.path.clone());
                             }
                         }
-                        if key.code == KeyCode::Tab {
+                        if key.code != KeyCode::Enter {
                             *row = (*row + 1).min(matches.len().saturating_sub(1));
                         }
                     }

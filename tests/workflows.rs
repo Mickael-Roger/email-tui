@@ -1157,26 +1157,25 @@ async fn attachment_browser_filters_marks_across_directories_and_sends_original_
     app.browse_files(directory.path().into());
     settle(&mut app, &mut rx).await;
     app.paste("rpt"); // report.pdf, non-contiguous fuzzy match.
-    app.key(KeyCode::Enter.into());
+    key(&mut app, ' ');
     assert!(
-        matches!(&app.overlay, Some(Overlay::Compose { attachments, fields, .. }) if attachments == &vec![pdf.clone()] && fields[2].text == "See attached.")
+        matches!(&app.overlay, Some(Overlay::Files { selected, query, .. }) if selected.contains(&pdf) && query.text == "rpt")
     );
-    ctrl(&mut app, 't');
-    app.browse_files(directory.path().into());
-    settle(&mut app, &mut rx).await;
+    for _ in 0..3 {
+        app.key(KeyCode::Backspace.into());
+    }
     app.paste("nst");
     app.key(KeyCode::Enter.into());
     settle(&mut app, &mut rx).await;
     app.paste("dnbi");
-    app.key(KeyCode::Enter.into());
+    key(&mut app, ' ');
     assert!(
-        matches!(&app.overlay, Some(Overlay::Compose { attachments, .. }) if attachments.len() == 2)
+        matches!(&app.overlay, Some(Overlay::Files { selected, .. }) if selected.len() == 2 && selected.contains(&pdf) && selected.contains(&binary))
     );
-    ctrl(&mut app, 't');
-    app.browse_files(nested.clone());
-    settle(&mut app, &mut rx).await;
-    app.paste("dnbi");
-    app.key(KeyCode::Tab.into()); // Unmark, then mark it again with the fuzzy multi-select key.
+    key(&mut app, ' ');
+    assert!(
+        matches!(&app.overlay, Some(Overlay::Files { selected, .. }) if selected.len() == 1 && selected.contains(&pdf))
+    );
     app.key(KeyCode::Tab.into());
     let original = app.overlay.clone();
     if let Some(Overlay::Files { path, .. }) = &mut app.overlay {
@@ -1194,6 +1193,7 @@ async fn attachment_browser_filters_marks_across_directories_and_sends_original_
         panic!("Composer was not restored");
     };
     assert_eq!(attachments.len(), 2);
+    assert_eq!(fields[2].text, "See attached.");
     let draft = Draft {
         account: "work".into(),
         to: fields[0].text.clone(),

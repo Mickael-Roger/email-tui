@@ -24,8 +24,8 @@ expression: "capture(&mut app, 100, 28)"
 │    │                                                                                        │    │
 │    │                                                                                        │    │
 │    │                                                                                        │    │
-│    │2 selected · Tab mark · Enter open/attach · Backspace parent                            │    │
-│    │Ctrl+S attach · Ctrl+U clear marks · Esc cancel                                         │    │
+│    │2 selected · Space/Tab mark · Enter open/attach · Backspace parent                      │    │
+│    │Ctrl+S attach selected · Ctrl+U clear marks · Esc cancel                                │    │
 │    └────────────────────────────────────────────────────────────────────────────────────────┘    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  messages(all)   account → folder → messages  0 marked

@@ -184,7 +184,7 @@ the `mail.submit` performer and requesting a sent copy only when supported.
 Submission failure retains form contents. Queued and delivered remain distinct.
 
 Ctrl+T opens a nested file picker without losing composer contents. Filename
-subsequence filters, Tab marking, parent navigation and a cross-directory
+subsequence filters, Space/Tab marking, parent navigation and a cross-directory
 selection set are local UI state. Enter on a file adds it and returns to the
 composer; Ctrl+S can also validate the complete selection;
 Esc restores its original attachments. Files are read with bounded streams in

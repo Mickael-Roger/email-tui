@@ -251,18 +251,16 @@ au clavier sont pris en charge (corps jusqu'à 64 Kio).
 - **Ctrl+T** ouvre le navigateur de pièces jointes (sélection multiple).
 - **Échap** ferme le compositeur.
 
-### Pièces jointes à envoyer
+### Adding attachments
 
-Dans le navigateur, taper un filtre fuzzy pour retrouver un fichier ou un
-dossier. ↑/↓ déplace le curseur ; Entrée ouvre un dossier ou ajoute le fichier
-courant aux pièces jointes et revient au compositeur. **Tab** marque/démarque
-plusieurs fichiers avant validation. Avec un filtre vide,
-Backspace remonte au parent. Les marques sont conservées entre dossiers.
+Type to filter files and folders by name, and use ↑/↓ to move. Press **Space**
+or **Tab** to mark or unmark a file. With an empty filter, **Backspace** goes
+to the parent folder. Marks are kept when browsing between folders.
 
-**Entrée sur un fichier** ou **Ctrl+S** valide la sélection et revient au compositeur, où les noms des
-fichiers attachés sont affichés. **Ctrl+U** efface les marques du navigateur ;
-Échap revient sans modifier les pièces jointes. Ctrl+T permet de rouvrir la
-sélection pour ajouter ou retirer des fichiers.
+Press **Ctrl+S** to attach all marked files at once and return to the composer.
+**Enter** opens a folder or adds the focused file to the selection and returns
+to the composer. **Ctrl+U** clears the marks; **Esc** returns without applying
+changes. Use **Ctrl+T** to reopen the picker and edit your selection.
 
 Les fichiers sont lus hors de la boucle de rendu et intégrés au MIME, avec
 leurs noms et types de contenu, pour l'envoi comme pour les brouillons.

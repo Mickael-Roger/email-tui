@@ -8,6 +8,7 @@
 
 ## Rules
 - Keep file I/O and MIME parsing in the background worker, outside the UI event loop.
+- In the composer attachment picker, Space and Tab toggle file marks across directories; Ctrl+S applies the marked set and returns to the composer.
 - Reuse `App::targets()` for mail actions: marked messages in the list, otherwise the focused message; the reader targets its open message.
 - Keep new documentation and comments in English.
 - Check formatting, Clippy and relevant tests for Rust changes.
