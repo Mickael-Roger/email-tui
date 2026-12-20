@@ -1,14 +1,11 @@
 use crate::{config::AccountConfig, domain::*};
 use anyhow::{Context, Result, bail};
 use io_pimdir::{
-    client::producer::PimdirProducer, codec::PimdirAction, object::PimdirObject,
+    client::producer::PimdirProducer, codec::PimdirAction, intent::PimdirSubmit,
     placement::PimdirFlags,
 };
 use io_pimdir::{client::reader::PimdirReader, summary::PimdirSummary};
-use std::{
-    collections::HashMap,
-    io::{Read, Write},
-};
+use std::{collections::HashMap, io::Read};
 
 pub const MAX_MIME: usize = 16 * 1024 * 1024;
 pub const PAGE_SIZE: usize = 200;
@@ -300,6 +297,7 @@ impl MailStore for PimdirStore {
                     PimdirAction::SetFlags {
                         seq: id.seq,
                         flags: PimdirFlags::Known(flags),
+                        base: Some(item.flags.clone()),
                     }
                 }
                 Mutation::Move(to) | Mutation::Copy(to) => {
@@ -396,7 +394,14 @@ impl MailStore for PimdirStore {
                         )
                         .is_ok()
                 });
-            PimdirAction::Unknown { kind: "submit".into(), payload: serde_json::json!({"v":1,"from":account.email,"rcpts":draft.recipients()?,"subject":draft.subject,"source":source,"copy":copy,"object":hash.0}).to_string(), object_hash: Some(hash.clone()) }
+            PimdirSubmit {
+                source,
+                from: account.email.clone(),
+                rcpts: draft.recipients()?,
+                subject: Some(draft.subject.clone()),
+                copy: copy.map(Into::into),
+            }
+            .to_action(hash.clone())?
         } else {
             PimdirAction::Add {
                 link_id: None,
@@ -404,20 +409,12 @@ impl MailStore for PimdirStore {
                     ["\\Draft".into(), "\\Seen".into()].into_iter().collect(),
                 ),
                 object: Some(hash.clone()),
+                supersedes: None,
             }
         };
         producer.check(&anchor.id, &action)?;
-        let mut writer = producer.blobs().writer()?;
-        writer.write_all(&raw)?;
-        let size = writer.commit(&hash)?;
-        producer.enqueue(
-            &anchor.id,
-            &action,
-            Some(&PimdirObject {
-                hash,
-                size: size.try_into()?,
-            }),
-        )?;
+        let object = producer.stage_body(&raw)?;
+        producer.enqueue(&anchor.id, &action, Some(&object))?;
         Ok(MutationResult::Queued(if send {
             String::new()
         } else {

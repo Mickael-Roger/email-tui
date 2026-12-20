@@ -24,9 +24,9 @@ Le mode démonstration modifie seulement la mémoire et n'envoie aucun message.
 
 ## Démarrer
 
-Prérequis : Rust stable ≥ 1.89, compilateur C et linker. SQLite est compilé
-avec l'application. Les dépendances sont fixées par `Cargo.lock`, io-pimdir
-par une révision Git vérifiée.
+Requirements: Rust stable ≥ 1.89, a C compiler and a linker. SQLite is bundled
+with the application. Dependencies are locked by `Cargo.lock`; MailTUI uses
+the published io-pimdir 1.x library for `storage-v1` stores.
 
 ```sh
 cargo run --locked -- --demo

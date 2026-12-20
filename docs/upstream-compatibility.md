@@ -1,6 +1,22 @@
-# Upstream compatibility, 2026-10-18
+# Upstream compatibility
 
-## Pins and evidence
+## Current storage contract
+
+MailTUI **v0.5.1** uses the published **io-pimdir 1.0.0** library with the `client`, `vendored` and `mail` features, locked by Cargo.lock. Its SQLite dependency is aligned with io-pimdir through rusqlite 0.43. The supported store format is **storage-v1**. See the [release changelog](https://github.com/pimalaya/io-pimdir/blob/v1.0.0/CHANGELOG.md).
+
+The v1 schema uses the unified `summary` and `summary_value` tables instead of the former per-kind `contact_summary`, `mail_summary` and related tables. The old Git-pinned reader reported a v1 store as an earlier draft missing `contact_summary`; updating MailTUI resolves this reader mismatch without deleting the v1 store. MailTUI does not migrate pre-1.0 stores.
+
+Queued flag changes carry the producer's base flags, preserving unrelated changes landed before the owner drains them. Draft and outgoing MIME is staged through `PimdirProducer::stage_body`, which holds the staging window until enqueue. Submission uses `PimdirSubmit::to_action`: the body hash is the action's object reference, not an `object` member of the JSON envelope.
+
+The upstream probe creates a real storage-v1 fixture through the public owner API and exercises the reader, MIME access, pending flag overlay, owner drain, moves, drafts and submit payload. Refresh tests cover the public change cursor, local indexing and late hydration. Fixtures register each move destination as synced, following v1's `target-unsynced` guard.
+
+Validation: `cargo test --locked` passed all 99 enabled tests (the external Neverest SMTP test remains opt-in); `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo build --locked` passed. The flag fixture also verifies that a remotely added flag survives draining a previously queued read-status change. Live stores on the user's server were not accessed.
+
+Release validation also passed the generated keybindings comparison and the pseudo-terminal acceptance test. The calendar fixture uses tomorrow's date so its event remains visible under the default current/future filter.
+
+## Historical spike evidence (2026-10-18)
+
+The revisions and executable results below describe the original pre-1.0 feasibility spike, not the current runtime dependency or certification of those old binaries against storage-v1.
 
 * **io-pimdir 0.8.0 (unreleased source version)**, Git revision
   `3b4bed845a291d848499b3288952bd6a663fd513` (also the revision used by
@@ -40,7 +56,7 @@
 
 ## Public Rust contracts inspected
 
-[`client/reader.rs`](https://github.com/pimalaya/io-pimdir/blob/3b4bed845a291d848499b3288952bd6a663fd513/src/client/reader.rs):
+[`client/reader.rs`](https://github.com/pimalaya/io-pimdir/blob/v1.0.0/src/client/reader.rs):
 `PimdirReader::open`, `list_collections`, `list_summaries`, `get_item`,
 `count_mail`, `count_unread`, `blobs`, `list_pending_actions`,
 `parked_actions`, `change_cursor`, `items_changed_since`.
@@ -48,7 +64,7 @@
 pagination and joins metadata without loading MIME. Blob `reader` allows
 bounded streaming. Missing/unhydrated MIME is a normal offline error.
 
-The store is pimdir draft-04: `pimdir.db` and content-addressed blobs.
+The current store is pimdir storage-v1: `pimdir.db` and content-addressed blobs.
 Readers open SQLite read-only and take no owner lock. A single `PimdirStore`
 owner holds the writer lock. `PimdirProducer` holds a staging lock and
 enqueues public `PimdirAction` values, gated by source capabilities.

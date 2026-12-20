@@ -23,10 +23,12 @@ fn deleting_mail_resolves_slash_and_dot_trash_folders_in_each_account() {
         let mut owner = PimdirStore::open(&path)
             .unwrap()
             .for_source("fixture")
+            .unwrap()
             .for_account(account);
         for folder in ["INBOX", trash] {
             owner.ensure_collection(folder, "message/rfc822").unwrap();
             owner.set_collection_account(folder, Some(account)).unwrap();
+            owner.register([folder]).unwrap();
         }
         owner.set_collection_role("INBOX", Some("inbox")).unwrap();
         owner
@@ -58,6 +60,7 @@ fn deleting_mail_resolves_slash_and_dot_trash_folders_in_each_account() {
                 PimdirWriteOp::UpsertPlacement(PimdirPlacement {
                     collection: "INBOX".into(),
                     handle: PimdirHandle("1".into()),
+                    server_object_id: None,
                     link_id: Some(derived.link_id),
                     sort_key: derived.sort_key,
                     summary: derived.summary,
@@ -114,11 +117,30 @@ fn deleting_mail_resolves_slash_and_dot_trash_folders_in_each_account() {
 #[test]
 fn real_pimdir_fixture_read_without_private_sql() {
     let dir = tempfile::tempdir().unwrap();
-    let mut owner = PimdirStore::open(dir.path()).unwrap().for_source("fixture");
+    let mut owner = PimdirStore::open(dir.path())
+        .unwrap()
+        .for_source("fixture")
+        .unwrap();
     owner.ensure_collection("INBOX", "message/rfc822").unwrap();
     let raw = b"From: alice@example.com\r\nTo: me@example.com\r\nSubject: Fixture\r\nMessage-ID: <fixture@example.com>\r\nDate: Sun, 18 Oct 2026 09:14:00 +0000\r\n\r\nHello offline.\r\n";
     let hash = owner.hash(raw);
     let derived = mail::derive(raw);
+    let mut placement = PimdirPlacement {
+        collection: PimdirCollectionId("INBOX".into()),
+        handle: PimdirHandle("1".into()),
+        server_object_id: None,
+        link_id: Some(derived.link_id),
+        sort_key: derived.sort_key,
+        summary: derived.summary,
+        object: Some(hash.clone()),
+        level: PimdirLevel::Full,
+        flags: PimdirFlags::default(),
+        status: PimdirStatus::Clean,
+        base: None,
+        conflict_revision: None,
+        conflict_object: None,
+        origin: None,
+    };
     owner
         .write(vec![
             PimdirWriteOp::StoreObject {
@@ -128,25 +150,12 @@ fn real_pimdir_fixture_read_without_private_sql() {
                 },
                 body: Some(raw.to_vec()),
             },
-            PimdirWriteOp::UpsertPlacement(PimdirPlacement {
-                collection: PimdirCollectionId("INBOX".into()),
-                handle: PimdirHandle("1".into()),
-                link_id: Some(derived.link_id),
-                sort_key: derived.sort_key,
-                summary: derived.summary,
-                object: Some(hash.clone()),
-                level: PimdirLevel::Full,
-                flags: PimdirFlags::default(),
-                status: PimdirStatus::Clean,
-                base: None,
-                conflict_revision: None,
-                conflict_object: None,
-                origin: None,
-            }),
+            PimdirWriteOp::UpsertPlacement(placement.clone()),
         ])
         .unwrap();
     // The lock-free reader must coexist with the owner, not acquire its role.
     let reader = PimdirReader::open(dir.path()).unwrap();
+    assert_eq!(reader.store_meta().unwrap().format_version, "storage-v1");
     assert_eq!(reader.list_collections().unwrap()[0].id, "INBOX");
     assert_eq!(reader.list_summaries("INBOX", None, 10).unwrap().len(), 1);
     assert_eq!(reader.blobs().get(&hash).unwrap().unwrap(), raw);
@@ -192,15 +201,17 @@ fn real_pimdir_fixture_read_without_private_sql() {
             .flags
             .contains("\\Seen")
     );
+    placement.flags = PimdirFlags::from_iter(["\\Flagged"]);
+    owner
+        .write(vec![PimdirWriteOp::UpsertPlacement(placement)])
+        .unwrap();
     owner.drain().unwrap();
-    assert!(
-        reader
-            .get_item("INBOX", page.messages[0].id.seq)
-            .unwrap()
-            .unwrap()
-            .flags
-            .contains("\\Seen")
-    );
+    let drained = reader
+        .get_item("INBOX", page.messages[0].id.seq)
+        .unwrap()
+        .unwrap();
+    assert!(drained.flags.contains("\\Seen"));
+    assert!(drained.flags.contains("\\Flagged"));
     owner = owner.for_account("fixture");
     for (name, role) in [
         ("INBOX", "inbox"),
@@ -211,6 +222,7 @@ fn real_pimdir_fixture_read_without_private_sql() {
         owner.ensure_collection(name, "message/rfc822").unwrap();
         owner.set_collection_account(name, Some("fixture")).unwrap();
         owner.set_collection_role(name, Some(role)).unwrap();
+        owner.register([name]).unwrap();
     }
     use io_pimdir::capability::{MAIL, PimdirCapability, PimdirSupport};
     owner
@@ -257,25 +269,22 @@ fn real_pimdir_fixture_read_without_private_sql() {
     let submit = pending
         .iter()
         .find_map(|queued| match &queued.action {
-            io_pimdir::codec::PimdirAction::Unknown { kind, payload, .. } if kind == "submit" => {
-                Some(payload)
-            }
+            io_pimdir::codec::PimdirAction::Unknown {
+                kind,
+                payload,
+                object_hash,
+            } if kind == "submit" => Some((payload, object_hash.as_ref().unwrap())),
             _ => None,
         })
         .unwrap();
-    let payload: serde_json::Value = serde_json::from_str(submit).unwrap();
+    let payload: serde_json::Value = serde_json::from_str(submit.0).unwrap();
     assert_eq!(
         payload["rcpts"],
         serde_json::json!(["alice@example.com", "bob@example.com"])
     );
     assert_eq!(payload["source"], "fixture");
-    let bytes = reader
-        .blobs()
-        .get(&io_pimdir::object::PimdirHash(
-            payload["object"].as_str().unwrap().into(),
-        ))
-        .unwrap()
-        .unwrap();
+    assert!(payload.get("object").is_none());
+    let bytes = reader.blobs().get(submit.1).unwrap().unwrap();
     let mail = mail_parser::MessageParser::default().parse(&bytes).unwrap();
     assert_eq!(mail.subject(), Some("Unicode · café 日本語"));
     assert!(mail.body_text(0).unwrap().contains("Line two"));
