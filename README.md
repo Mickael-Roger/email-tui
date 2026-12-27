@@ -155,6 +155,12 @@ Ctrl+S enregistre dans le formulaire. Les changements de fichiers sont détecté
 automatiquement par notifications natives (**inotify sous Linux**), sans relecture
 périodique des répertoires. Les événements sont regroupés sur environ 200 ms.
 
+Press **Tab** in Calendar to switch between the list and the monthly grid.
+The grid opens on today and includes past events. Use the arrow keys to select
+a day, **PgUp/PgDn** to change months, and **Home** to return to today.
+**Enter** shows the day's events, **c** starts a new event on that date, and
+**/** filters events. Press **Tab** again to edit or delete events in the list.
+
 Pour découvrir tous les calendriers d'un répertoire parent au démarrage, utilisez
 `[calendars]` avec `enabled = true` et `path = "/chemin/absolu/calendars"`.
 Chaque sous-répertoire direct non caché devient une collection, sans déclaration
@@ -250,6 +256,13 @@ au clavier sont pris en charge (corps jusqu'à 64 Kio).
 - **Ctrl+O** enregistre un brouillon (dossier avec rôle `drafts` pour un vrai compte).
 - **Ctrl+T** ouvre le navigateur de pièces jointes (sélection multiple).
 - **Échap** ferme le compositeur.
+
+### Adding recipients from contacts
+
+Press **Ctrl+K** from any composer field. Type a name or email address to
+filter contacts, use **↑/↓** to select one, then press **Enter** to add the
+address to **To**. Repeat to add more recipients. **Esc** returns to the
+draft without adding anyone.
 
 ### Adding attachments
 

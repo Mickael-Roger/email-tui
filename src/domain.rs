@@ -100,6 +100,15 @@ pub struct ReplyHeaders {
     pub references: Vec<String>,
 }
 impl Draft {
+    pub(crate) fn valid_recipient(address: &str) -> bool {
+        address
+            .split_once('@')
+            .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
+            && !address
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || "<>\";,".contains(c))
+    }
+
     pub fn recipients(&self) -> anyhow::Result<Vec<String>> {
         let recipients: Vec<_> = self
             .to
@@ -111,12 +120,7 @@ impl Draft {
         anyhow::ensure!(!recipients.is_empty(), "Enter at least one recipient");
         for address in &recipients {
             anyhow::ensure!(
-                address
-                    .split_once('@')
-                    .is_some_and(|(local, domain)| !local.is_empty() && !domain.is_empty())
-                    && !address
-                        .chars()
-                        .any(|c| c.is_whitespace() || c.is_control() || "<>\";".contains(c)),
+                Self::valid_recipient(address),
                 "Use comma-separated email addresses (name@example.com)"
             );
         }

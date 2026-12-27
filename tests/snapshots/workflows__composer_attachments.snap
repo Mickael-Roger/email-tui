@@ -22,10 +22,10 @@ expression: "capture(&mut app, 100, 28)"
 │    │                                                                                        │    │
 │    │                                                                                        │    │
 │    │                                                                                        │    │
+│    │                                                                                        │    │
 │    │Attachments (2): données.bin, report.pdf                                                │    │
-│    │Ctrl+T browse / change attachments                                                      │    │
-│    │Tab / Shift+Tab fields · Ctrl+S send                                                    │    │
-│    │Ctrl+O save draft · Esc cancel                                                          │    │
+│    │Tab/Shift+Tab fields · Ctrl+K contacts · Ctrl+T attach                                  │    │
+│    │Ctrl+S send · Ctrl+O draft · Esc cancel                                                 │    │
 │    └────────────────────────────────────────────────────────────────────────────────────────┘    │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
  messages(all)   account → folder → messages  0 marked

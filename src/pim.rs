@@ -544,6 +544,16 @@ pub fn event_occurrence(
     event: &Event,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Option<EventOccurrence> {
+    project_series(event, now, None)?.pop()
+}
+
+/// A bounded window expands the series for the month grid. Without an end
+/// date the agenda only needs the next (or last past) occurrence.
+fn project_series(
+    event: &Event,
+    now: chrono::DateTime<chrono::Utc>,
+    until: Option<chrono::DateTime<chrono::Utc>>,
+) -> Option<Vec<EventOccurrence>> {
     let start = event_time(&event.start, &event.timezone)?;
     let logical = lines(&event.source);
     let bounds = range(&logical, "VEVENT").ok();
@@ -570,13 +580,13 @@ pub fn event_occurrence(
             .any(|l| property(l).is_some_and(|(n, _, _)| n.eq_ignore_ascii_case("RDATE")))
     });
     if event.recurrence.is_empty() && !has_additional_dates {
-        return Some(project_occurrence(
+        return Some(vec![project_occurrence(
             start,
             end,
             &event.start,
             &event.end,
             now,
-        ));
+        )]);
     }
     let duration = (end - start).max(chrono::Duration::zero());
     let mut after = now.checked_sub_signed(duration)?;
@@ -671,6 +681,23 @@ pub fn event_occurrence(
             ));
         }
     }
+    if let Some(until) = until {
+        let dates = set
+            .after(after.with_timezone(&start.timezone()))
+            .before(until.with_timezone(&start.timezone()))
+            .all(u16::MAX);
+        for date in dates.dates {
+            let finish = occurrence_end(date, start, end, event.start.len() == 8)?;
+            exceptions.push(project_occurrence(
+                date,
+                finish,
+                &event.start,
+                &event.end,
+                now,
+            ));
+        }
+        return Some(exceptions);
+    }
     let result = set
         .clone()
         .after(after.with_timezone(&start.timezone()))
@@ -693,7 +720,7 @@ pub fn event_occurrence(
         .filter(|e| e.upcoming)
         .min_by_key(|e| e.starts_at)
     {
-        return Some(next.clone());
+        return Some(vec![next.clone()]);
     }
     // History mode still shows one row per series, using its most recent dates.
     let past = set
@@ -721,6 +748,31 @@ pub fn event_occurrence(
             excluded.upcoming = false;
             Some(excluded)
         })
+        .map(|occurrence| vec![occurrence])
+}
+
+pub fn month_occurrences(
+    events: &[Event],
+    first: chrono::NaiveDate,
+) -> Vec<(usize, EventOccurrence)> {
+    use chrono::{Days, Months};
+    // Pad the UTC window to include both edges in every event's own timezone.
+    let from = (first - Days::new(1))
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc();
+    let until = (first + Months::new(1) + Days::new(1))
+        .and_time(chrono::NaiveTime::MIN)
+        .and_utc();
+    let mut entries = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        for occurrence in project_series(event, from, Some(until)).unwrap_or_default() {
+            if occurrence.starts_at < until && occurrence.ends_at >= from {
+                entries.push((index, occurrence));
+            }
+        }
+    }
+    entries.sort_by_key(|(_, occurrence)| occurrence.starts_at);
+    entries
 }
 
 fn project_occurrence(

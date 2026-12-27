@@ -9,11 +9,14 @@
 ## Rules
 - Keep file I/O and MIME parsing in the background worker, outside the UI event loop.
 - In the composer attachment picker, Space and Tab toggle file marks across directories; Ctrl+S applies the marked set and returns to the composer.
+- Composer shortcuts occupy one or two rows based on the dialog's inner width. Ctrl+K filters loaded contacts by name or email; Enter appends a unique address and Escape restores the draft.
+- In Calendar, Tab switches between the list and the Monday-first month grid. Keep list focus independent of the selected date. Expand month recurrences in the worker, respect exclusive end dates and keep Tab local to open forms.
 - Reuse `App::targets()` for mail actions: marked messages in the list, otherwise the focused message; the reader targets its open message.
 - Keep new documentation and comments in English.
 - Check formatting, Clippy and relevant tests for Rust changes.
 - The Rust executables may require `/home/debian/.cargo/bin` on PATH in the development environment.
 - Keep the release version synchronized in `Cargo.toml`, the `mailtui` entry in `Cargo.lock`, and `package.nix`; releases use annotated `v<version>` tags.
+- The Rust workflow runs checks only. Publish the GitHub release explicitly after pushing the annotated tag.
 - Since v0.5.1, use io-pimdir 1.x public reader and producer APIs for storage-v1 stores. Do not interpret the former draft reader's missing contact_summary error as a reason to delete a v1 store; its per-kind summary tables were replaced by summary and summary_value. Keep rusqlite compatible with io-pimdir's SQLite dependency.
 - Enable io-pimdir's mail feature for MIME derivation and pending overlays. Queue flags with their read base, stage MIME through the producer API, and encode sends with PimdirSubmit::to_action (the object is not in the JSON envelope). Test move destinations must be registered as synced before enqueue.
 

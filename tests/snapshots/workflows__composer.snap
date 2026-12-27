@@ -19,10 +19,10 @@ expression: "capture(&mut app, 80, 24)"
 │  D│                                                                      │:14│
 │  D│                                                                      │:14│
 │  Y│                                                                      │:14│
-│  日Attachments (0):                                                      │:14│
-│  M│Ctrl+T browse / change attachments                                    │:14│
-│  ★│Tab / Shift+Tab fields · Ctrl+S send                                  │:14│
-│  I│Ctrl+O save draft · Esc cancel                                        │:14│
+│  日                                                                      │:14│
+│  M│Attachments (0):                                                      │:14│
+│  ★│Tab/Shift+Tab fields · Ctrl+K contacts · Ctrl+T attach                │:14│
+│  I│Ctrl+S send · Ctrl+O draft · Esc cancel                               │:14│
 └───└──────────────────────────────────────────────────────────────────────┘───┘
  messages(work)   work / INBOX  0 marked
 DEMO · Enter folds/unfolds accounts and folders · h/H HTML · Ctrl+C twice quits

@@ -12,6 +12,7 @@ use ratatui::{
 };
 use unicode_width::UnicodeWidthStr;
 mod contact_editor;
+mod month;
 mod task_editor;
 
 struct Palette {
@@ -112,6 +113,8 @@ pub fn draw(frame: &mut Frame, app: &mut App, _preview: bool) {
     let parts = Layout::vertical([
         Constraint::Length(if !app.show_header {
             0
+        } else if app.in_month() {
+            1
         } else if compact {
             if app.task_collections.is_empty() && !matches!(app.view, View::Calendar | View::Tasks)
             {
@@ -132,6 +135,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, _preview: bool) {
     app.page_height = parts[1].height.saturating_sub(3) as usize;
     match app.view {
         View::Messages => messages(frame, app, parts[1], &p),
+        View::Calendar if app.in_month() => month::draw(frame, app, parts[1], &p),
         View::Calendar | View::Tasks => pim_tree(frame, app, parts[1], &p),
         View::Contacts => {
             let mut labels = vec!["NAME"];
@@ -364,7 +368,9 @@ pub fn draw(frame: &mut Frame, app: &mut App, _preview: bool) {
                 .join("\n"),
         ),
     }
-    let context = if app.view.is_pim() {
+    let context = if app.in_month() {
+        "Enter day · c new · / filter".into()
+    } else if app.view.is_pim() {
         format!(
             "{} collections · / filter · Enter {}",
             if app.view == View::Calendar {
@@ -477,7 +483,7 @@ pub fn draw(frame: &mut Frame, app: &mut App, _preview: bool) {
             Overlay::PimDetails(body) => (" Entry details · ↑/↓ scroll · Esc close ",body.clone()),
             Overlay::Aliases => (" Resource aliases · Esc close ","mail, messages        Single account/folder/mail tree\nfolders, directories  Focus folder in Messages (same view)\ndir <path>            Expand/focus folder in active account\naccounts, acc, ns      Account namespace selector\nns <account|all>       Switch account scope\ninbox                 Expand inbox in current scope\nunified, all          All accounts with inboxes expanded\nsearch <query>        Results grouped in the Messages tree\nmore                  Next page of focused folder\noutbox / status       Pending operations / diagnostics\nhelp / history        Keyboard reference / commands\nquit, q               Exit".into()),
             Overlay::Confirm { ids,confirm } => { delete_dialog(frame,app,area,&p,ids,*confirm); return; }
-            Overlay::Find { .. } | Overlay::Move { .. } | Overlay::CreateFolder { .. } | Overlay::Compose { .. } | Overlay::Files { .. } | Overlay::Attachments { .. } | Overlay::SaveAttachments { .. } | Overlay::PimForm { .. } => { form_dialog(frame, app, area, &p, overlay); return; }
+            Overlay::Find { .. } | Overlay::Move { .. } | Overlay::CreateFolder { .. } | Overlay::Compose { .. } | Overlay::Recipients { .. } | Overlay::Files { .. } | Overlay::Attachments { .. } | Overlay::SaveAttachments { .. } | Overlay::PimForm { .. } => { form_dialog(frame, app, area, &p, overlay); return; }
             Overlay::Quit => (" Outgoing mail ",format!("{} messages have not finished sending.\n\nEnter: quit · Esc: return",app.pending.len())),
             Overlay::PimDelete { contact, index, confirm } => {
                 let name = if app.view == View::Tasks {
@@ -530,6 +536,16 @@ fn header(frame: &mut Frame, app: &App, area: Rect, p: &Palette, compact: bool) 
         return;
     }
     let key_style = Style::default().fg(p.accent).add_modifier(Modifier::BOLD);
+    if app.in_month() {
+        frame.render_widget(
+            Paragraph::new(
+                " Tab list · ←↑↓→ day · PgUp/PgDn month · Home today · Enter details · c new",
+            )
+            .style(key_style),
+            area,
+        );
+        return;
+    }
     let scope_style = Style::default()
         .fg(if app.theme == "no-color" {
             Color::Reset
@@ -560,7 +576,12 @@ fn header(frame: &mut Frame, app: &App, area: Rect, p: &Palette, compact: bool) 
             columns[0],
         );
         frame.render_widget(
-            Paragraph::new(if matches!(app.view, View::Calendar | View::Tasks) {
+            Paragraph::new(if app.view == View::Calendar {
+                format!(
+                    "<Tab> Month\n<c/e> Create/edit\n<Ctrl+D> Delete\n<v> {}",
+                    pim_history_hint(app)
+                )
+            } else if app.view == View::Tasks {
                 format!(
                     "<c/e> Create/edit\n<Ctrl+D> Delete\n<Ctrl+R> Synchronize\n<v> {}",
                     pim_history_hint(app)
@@ -591,6 +612,7 @@ fn header(frame: &mut Frame, app: &App, area: Rect, p: &Palette, compact: bool) 
     .split(area);
     let hints = match app.view {
         View::Calendar => vec![
+            ("<Tab>", "Month view"),
             ("<c>", "New event"),
             ("<e>", "Edit event"),
             ("<ctrl-d>", "Delete event"),
@@ -1236,6 +1258,19 @@ fn edit_field(
     }
 }
 
+fn compose_shortcuts(width: u16) -> String {
+    let first = "Tab/Shift+Tab fields · Ctrl+K contacts · Ctrl+T attach";
+    let second = "Ctrl+S send · Ctrl+O draft · Esc cancel";
+    let line = format!("{first} · {second}");
+    if line.width() <= usize::from(width) {
+        line
+    } else if first.width() <= usize::from(width) {
+        format!("{first}\n{second}")
+    } else {
+        "Tab/Shift+Tab · ^K contacts · ^T attach\n^S send · ^O draft · Esc cancel".into()
+    }
+}
+
 fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &Overlay) {
     let popup = centered(area, 90, 85);
     frame.render_widget(Clear, popup);
@@ -1244,6 +1279,7 @@ fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &
         Overlay::SaveAttachments { .. } => " Save attachments ",
         Overlay::Find { .. } => " Search · MailTUI local index ",
         Overlay::Move { .. } => " Move mail · fuzzy directory filter ",
+        Overlay::Recipients { .. } => " Add recipient · Contacts ",
         Overlay::CreateFolder { .. } => " Create directory ",
         Overlay::Files { .. } => " Attach files · fuzzy filter · multiple selection ",
         Overlay::PimForm {
@@ -1603,6 +1639,42 @@ fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &
                 parts[2],
             );
         }
+        Overlay::Recipients { query, row, .. } => {
+            let parts = Layout::vertical([
+                Constraint::Length(1),
+                Constraint::Min(1),
+                Constraint::Length(1),
+            ])
+            .split(inner);
+            edit_field(frame, parts[0], "Filter:", query, true, p);
+            let contacts = app.recipient_matches(&query.text);
+            let hint = if !contacts.is_empty() {
+                "↑/↓ or Tab · Enter add · Esc cancel"
+            } else if app.pim_loading {
+                "Loading contacts… · Esc cancel"
+            } else if query.text.is_empty() {
+                "No contacts with email addresses · Esc cancel"
+            } else {
+                "No matches · Esc cancel"
+            };
+            let rows = contacts
+                .iter()
+                .map(|contact| Row::new([text(&contact.name), text(contact.email.trim())]));
+            let mut state = TableState::default().with_selected(Some(*row));
+            frame.render_stateful_widget(
+                Table::new(
+                    rows,
+                    [Constraint::Percentage(40), Constraint::Percentage(60)],
+                )
+                .row_highlight_style(p.selected),
+                parts[1],
+                &mut state,
+            );
+            frame.render_widget(
+                Paragraph::new(hint).style(Style::default().fg(p.hot)),
+                parts[2],
+            );
+        }
         Overlay::Move { ids, query, row } => {
             let parts = Layout::vertical([
                 Constraint::Length(1),
@@ -1686,19 +1758,24 @@ fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &
             fields,
             attachments,
         } => {
+            let shortcuts = if app.form_pending {
+                "Queuing…".into()
+            } else {
+                compose_shortcuts(inner.width)
+            };
             let parts = Layout::vertical([
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Length(1),
                 Constraint::Min(1),
-                Constraint::Length(2),
-                Constraint::Length(2),
+                Constraint::Length(1),
+                Constraint::Length(shortcuts.lines().count() as u16),
             ])
             .split(inner);
             let sender = &app.accounts[*account];
             frame.render_widget(
                 Paragraph::new(format!(
-                    "Attachments ({}): {}\nCtrl+T browse / change attachments",
+                    "Attachments ({}): {}",
                     attachments.len(),
                     attachments
                         .iter()
@@ -1730,12 +1807,7 @@ fn form_dialog(frame: &mut Frame, app: &App, area: Rect, p: &Palette, overlay: &
                 );
             }
             frame.render_widget(
-                Paragraph::new(if app.form_pending {
-                    "Queuing…"
-                } else {
-                    "Tab / Shift+Tab fields · Ctrl+S send\nCtrl+O save draft · Esc cancel"
-                })
-                .style(Style::default().fg(p.hot)),
+                Paragraph::new(shortcuts).style(Style::default().fg(p.hot)),
                 parts[5],
             );
         }

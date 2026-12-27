@@ -976,6 +976,46 @@ async fn responsive_golden_screens_are_one_tree_at_every_terminal_size() {
 }
 
 #[tokio::test]
+async fn composer_adds_contacts_without_losing_the_draft() {
+    let (mut app, mut rx, current, worker) = fixture().await;
+    app.reload_pim();
+    while app.pim_loading {
+        app.event(rx.recv().await.unwrap());
+    }
+    let contact = app.contacts.first().unwrap().clone();
+    app.contacts = vec![contact.clone(), contact];
+    app.contacts[0].name = "Alice".into();
+    app.contacts[0].email = "a@example.com".into();
+    app.contacts[1].name = "Zoé".into();
+    app.contacts[1].email = "z@example.com".into();
+    key(&mut app, 'c');
+    app.paste("keep@example.com, ");
+    app.key(KeyCode::Tab.into());
+    app.paste("Subject");
+    let wide = capture(&mut app, 120, 24);
+    assert!(
+        wide.lines()
+            .any(|line| line.contains("Shift+Tab") && line.contains("Esc cancel"))
+    );
+    ctrl(&mut app, 'k');
+    app.paste("missing");
+    assert!(capture(&mut app, 80, 24).contains("No matches"));
+    app.key(KeyCode::Esc.into());
+    for query in ["ZOÉ", "z@example.com"] {
+        ctrl(&mut app, 'k');
+        app.paste(query);
+        app.key(KeyCode::Enter.into());
+    }
+    let Some(Overlay::Compose { field, fields, .. }) = &app.overlay else {
+        panic!("expected composer");
+    };
+    assert_eq!(*field, 2);
+    assert_eq!(fields[0].text, "keep@example.com, z@example.com");
+    assert_eq!(fields[1].text, "Subject");
+    finish(app, rx, current, worker).await;
+}
+
+#[tokio::test]
 async fn fuzzy_move_directory_creation_and_composer_are_functional() {
     let (mut app, mut rx, current, worker) = fixture().await;
     app.focus_key(&RowKey::Account("personal".into()));

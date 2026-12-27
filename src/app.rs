@@ -16,6 +16,7 @@ use std::{
     },
 };
 use tokio::sync::mpsc;
+mod month;
 
 pub const MAX_LOADED: usize = 2000;
 
@@ -172,6 +173,11 @@ pub enum Overlay {
         fields: [Input; 3],
         attachments: Vec<std::path::PathBuf>,
     },
+    Recipients {
+        composer: Box<Overlay>,
+        query: Input,
+        row: usize,
+    },
     Files {
         composer: Box<Overlay>,
         path: std::path::PathBuf,
@@ -232,6 +238,11 @@ struct Navigation {
 }
 
 pub enum Request {
+    Month {
+        generation: u64,
+        first: chrono::NaiveDate,
+        events: Vec<crate::pim::Event>,
+    },
     OpenTaskMail {
         generation: u64,
         link: String,
@@ -305,6 +316,11 @@ pub enum Request {
     },
 }
 pub enum Event {
+    Month {
+        generation: u64,
+        first: chrono::NaiveDate,
+        entries: Vec<(usize, crate::pim::EventOccurrence)>,
+    },
     TaskMail {
         generation: u64,
         result: Result<Box<(Message, ParsedMessage)>, String>,
@@ -385,7 +401,7 @@ impl Event {
         match self {
             Self::TaskMail { generation, .. } => *generation,
             Self::TaskFromMail { generation, .. } => *generation,
-            Self::Pim { generation, .. } => *generation,
+            Self::Pim { generation, .. } | Self::Month { generation, .. } => *generation,
             Self::SavedAttachments { generation, .. } => *generation,
             Self::Pending { generation, .. } | Self::Submitted { generation, .. } => *generation,
             Self::Found { generation, .. } => *generation,
@@ -427,7 +443,7 @@ pub fn start_worker_with_index(
             let generation = match &command {
                 Request::OpenTaskMail { generation, .. } => *generation,
                 Request::TaskFromMail { generation, .. } => *generation,
-                Request::Pim { generation, .. } => *generation,
+                Request::Pim { generation, .. } | Request::Month { generation, .. } => *generation,
                 Request::SaveAttachments { generation, .. } => *generation,
                 Request::Pending { generation } => *generation,
                 Request::Find { generation, .. } => *generation,
@@ -445,6 +461,7 @@ pub fn start_worker_with_index(
                     &command,
                     Request::Mutate { .. }
                         | Request::Pim { .. }
+                        | Request::Month { .. }
                         | Request::CreateFolder { .. }
                         | Request::Compose { .. }
                         | Request::Pending { .. }
@@ -454,6 +471,11 @@ pub fn start_worker_with_index(
                 continue;
             }
             let result: anyhow::Result<Event> = (|| match command {
+                Request::Month { first, events, .. } => Ok(Event::Month {
+                    generation,
+                    first,
+                    entries: crate::pim::month_occurrences(&events, first),
+                }),
                 Request::OpenTaskMail { link, .. } => {
                     let result = (|| -> anyhow::Result<_> {
                         let target = crate::mime::message_link_id(&link)?;
@@ -756,6 +778,9 @@ pub struct App {
     pub calendar_collections: Vec<crate::config::PimCollection>,
     pub contact_books: Vec<crate::config::PimCollection>,
     pub calendar_events: Vec<crate::pim::Event>,
+    pub calendar_day: Option<chrono::NaiveDate>,
+    pub month_loading: bool,
+    month_entries: Vec<(usize, crate::pim::EventOccurrence)>,
     pub contacts: Vec<crate::pim::Contact>,
     pub task_collections: Vec<crate::config::PimCollection>,
     pub tasks: Vec<crate::pim::Task>,
@@ -850,6 +875,9 @@ impl App {
             calendar_collections: vec![],
             contact_books: vec![],
             calendar_events: vec![],
+            calendar_day: None,
+            month_loading: false,
+            month_entries: vec![],
             contacts: vec![],
             task_collections: vec![],
             tasks: vec![],
@@ -2677,7 +2705,14 @@ impl App {
                         e.recurrence.clone(),
                     ]
                 })
-                .unwrap_or_else(|| vec![String::new(); 6]);
+                .unwrap_or_else(|| {
+                    let mut fields = vec![String::new(); 6];
+                    if let Some(day) = self.calendar_day {
+                        fields[1] = day.format("%Y%m%d").to_string();
+                        fields[2] = (day + chrono::Days::new(1)).format("%Y%m%d").to_string();
+                    }
+                    fields
+                });
             (collection, values)
         };
         self.overlay = Some(Overlay::PimForm {
@@ -3078,6 +3113,7 @@ impl App {
                     | Overlay::Move { .. }
                     | Overlay::CreateFolder { .. }
                     | Overlay::Compose { .. }
+                    | Overlay::Recipients { .. }
                     | Overlay::Files { .. }
                     | Overlay::Attachments { .. }
                     | Overlay::SaveAttachments { .. }
@@ -3140,6 +3176,9 @@ impl App {
             self.input_key(key);
             return;
         }
+        if self.view == View::Calendar && self.month_key(key) {
+            return;
+        }
         if let Some(action) = dispatch(key) {
             self.action(action);
         }
@@ -3149,6 +3188,11 @@ impl App {
         let previous_g = self.g_pending;
         self.g_pending = false;
         match action {
+            Open | Read if self.in_month() => self.open_day(),
+            EditItem | Delete if self.in_month() => {
+                self.notify("Tab to edit or delete from the list")
+            }
+            TogglePimHistory if self.in_month() => self.notify("Month view includes past events"),
             Search | Filter if self.view.is_pim() => {
                 let mut input = Input::default();
                 input.set(self.filter.clone());
@@ -3637,13 +3681,28 @@ impl App {
             *error = Some("Background queue busy; retry".into());
         }
     }
+    pub(crate) fn recipient_matches(&self, query: &str) -> Vec<&crate::pim::Contact> {
+        let query = query.trim().to_lowercase();
+        self.contacts
+            .iter()
+            .filter(|contact| Draft::valid_recipient(contact.email.trim()))
+            .filter(|contact| {
+                query.is_empty()
+                    || contact.name.to_lowercase().contains(&query)
+                    || contact.email.to_lowercase().contains(&query)
+            })
+            .collect()
+    }
+
     fn form_key(&mut self, mut overlay: Overlay, key: KeyEvent) {
         if self.form_pending {
             return;
         }
         if key.code == KeyCode::Esc {
             self.overlay = match overlay {
-                Overlay::Files { composer, .. } => Some(*composer),
+                Overlay::Files { composer, .. } | Overlay::Recipients { composer, .. } => {
+                    Some(*composer)
+                }
                 Overlay::SaveAttachments { picker, .. } => Some(*picker),
                 _ => None,
             };
@@ -3784,6 +3843,17 @@ impl App {
             }
             return;
         }
+        if key.code == KeyCode::Char('k')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && matches!(overlay, Overlay::Compose { .. })
+        {
+            self.overlay = Some(Overlay::Recipients {
+                composer: Box::new(overlay),
+                query: Input::default(),
+                row: 0,
+            });
+            return;
+        }
         if key.code == KeyCode::Char('t')
             && key.modifiers.contains(KeyModifiers::CONTROL)
             && let Overlay::Compose { attachments, .. } = &overlay
@@ -3871,6 +3941,47 @@ impl App {
             return;
         }
         match &mut overlay {
+            Overlay::Recipients {
+                composer,
+                query,
+                row,
+            } => match key.code {
+                KeyCode::Up | KeyCode::BackTab => *row = row.saturating_sub(1),
+                KeyCode::Down | KeyCode::Tab => {
+                    let count = self.recipient_matches(&query.text).len();
+                    *row = (*row + 1).min(count.saturating_sub(1));
+                }
+                KeyCode::Enter => {
+                    if let Some(contact) = self.recipient_matches(&query.text).get(*row)
+                        && let Overlay::Compose { fields, .. } = composer.as_mut()
+                    {
+                        let email = contact.email.trim();
+                        let to = &mut fields[0];
+                        if !to
+                            .text
+                            .split(',')
+                            .any(|s| s.trim().eq_ignore_ascii_case(email))
+                        {
+                            let previous = to.text.trim_end_matches([',', ' ']);
+                            let separator = if previous.is_empty() { "" } else { ", " };
+                            let updated = format!("{previous}{separator}{email}");
+                            if updated.len() > 8192 {
+                                self.notify("Recipient list is too long");
+                                self.overlay = Some(overlay);
+                                return;
+                            }
+                            to.text = updated;
+                            to.cursor = to.text.len();
+                        }
+                        self.overlay = Some((**composer).clone());
+                        return;
+                    }
+                }
+                _ => {
+                    query.key(key);
+                    *row = 0;
+                }
+            },
             Overlay::Move { ids, query, row } => {
                 let destinations = self.move_destinations(ids, &query.text);
                 match key.code {
@@ -4091,12 +4202,9 @@ impl App {
                 self.find_request();
                 return;
             }
-            Some(Overlay::Files { query, row, .. }) => {
-                query.insert(text);
-                *row = 0;
-                return;
-            }
-            Some(Overlay::Move { query, row, .. }) => {
+            Some(Overlay::Files { query, row, .. })
+            | Some(Overlay::Recipients { query, row, .. })
+            | Some(Overlay::Move { query, row, .. }) => {
                 query.insert(text);
                 *row = 0;
                 return;
@@ -4327,6 +4435,20 @@ impl App {
     }
 
     pub fn event(&mut self, event: Event) {
+        if let Event::Month {
+            generation,
+            first,
+            entries,
+        } = event
+        {
+            self.month_loading = false;
+            if self.month_start() == Some(first) && generation == self.pim_generation {
+                self.month_entries = entries;
+            } else {
+                self.load_month();
+            }
+            return;
+        }
         if let Event::Pim {
             generation,
             result,
@@ -4361,6 +4483,7 @@ impl App {
                 Ok(snapshot) => {
                     let mut focus = self.pim_focused_key();
                     self.calendar_events = snapshot.events;
+                    self.load_month();
                     self.contacts = snapshot.contacts;
                     self.tasks = snapshot.tasks;
                     self.upcoming_events = snapshot.upcoming_events;
@@ -4561,6 +4684,7 @@ impl App {
                 }
             }
             Event::Pending { .. }
+            | Event::Month { .. }
             | Event::Submitted { .. }
             | Event::SavedAttachments { .. }
             | Event::Pim { .. } => {

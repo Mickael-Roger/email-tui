@@ -128,7 +128,7 @@ fn vcard_edits_preserve_secondary_typed_properties_and_unicode_folding() {
 }
 
 async fn settle(app: &mut App, events: &mut tokio::sync::mpsc::Receiver<Event>) {
-    while app.pim_loading || app.pim_pending || app.busy {
+    while app.pim_loading || app.pim_pending || app.month_loading || app.busy {
         app.event(
             tokio::time::timeout(Duration::from_secs(5), events.recv())
                 .await
@@ -160,6 +160,57 @@ fn render(app: &mut App, w: u16, h: u16) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[tokio::test]
+async fn month_grid_navigates_leap_day_and_shows_each_occurrence() {
+    let root = tempfile::tempdir().unwrap();
+    let work = collection(root.path(), "work");
+    fs::write(work.path.join("meeting.ics"), "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:meeting\nSUMMARY:Meeting\nDTSTART:20240201T120000Z\nDTEND:20240201T130000Z\nRRULE:FREQ=WEEKLY\nEXDATE:20240215T120000Z\nEND:VEVENT\nEND:VCALENDAR").unwrap();
+    fs::write(work.path.join("trip.ics"), "BEGIN:VCALENDAR\nVERSION:2.0\nBEGIN:VEVENT\nUID:trip\nSUMMARY:Trip\nDTSTART;VALUE=DATE:20240227\nDTEND;VALUE=DATE:20240229\nEND:VEVENT\nEND:VCALENDAR").unwrap();
+    let current = Arc::new(AtomicU64::new(0));
+    let (tx, mut events, worker) = start_worker(Box::new(DemoStore::new()), current.clone());
+    let mut app = App::new(true, "no-color".into(), current, tx);
+    app.configure_pim(
+        CalendarConfig {
+            enabled: true,
+            collections: vec![work],
+        },
+        ContactsConfig::default(),
+    );
+    key(&mut app, KeyCode::Char('1'));
+    settle(&mut app, &mut events).await;
+    let focus = app.pim_focused_key();
+    assert!(render(&mut app, 100, 30).contains("CALENDAR / EVENT"));
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.calendar_day, Some(chrono::Local::now().date_naive()));
+    app.calendar_day = chrono::NaiveDate::from_ymd_opt(2024, 1, 31);
+    key(&mut app, KeyCode::PageDown);
+    settle(&mut app, &mut events).await;
+    let screen = render(&mut app, 100, 30);
+    assert!(screen.contains("February 2024"));
+    assert_eq!(screen.matches("Meeting").count(), 4, "{screen}");
+    assert_eq!(screen.matches("Trip").count(), 2);
+    assert!(render(&mut app, 40, 15).contains("29"));
+    key(&mut app, KeyCode::Enter);
+    assert!(
+        matches!(&app.overlay, Some(Overlay::PimDetails(body)) if body.contains("Meeting") && !body.contains("Trip"))
+    );
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Right);
+    settle(&mut app, &mut events).await;
+    assert!(render(&mut app, 80, 24).contains("March 2024"));
+    key(&mut app, KeyCode::Char('c'));
+    key(&mut app, KeyCode::Tab);
+    assert!(
+        matches!(&app.overlay, Some(Overlay::PimForm {field: 1, fields, ..}) if fields[1].text == "20240301" && fields[2].text == "20240302")
+    );
+    key(&mut app, KeyCode::Esc);
+    key(&mut app, KeyCode::Tab);
+    assert_eq!(app.calendar_day, None);
+    assert_eq!(app.pim_focused_key(), focus);
+    drop(app);
+    worker.await.unwrap();
 }
 
 #[tokio::test]
